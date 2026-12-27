@@ -20,13 +20,13 @@ This procedure is for people and agents who maintain the [OpenSciLang Journal](h
 python3 docs/site/tools/maintain.py status --live
 ```
 
-It lists four groups of tasks, each with a fix. Add `--json` for machine-readable output or `--lang en` for English.
+It groups tasks and suggested fixes as follows. Add `--json` for machine-readable output. For English, put `--lang en` before `status` or `check`.
 
 | Group | What | Fix |
 |---|---|---|
 | A | Commits since the published edition changed Journal inputs | Ask a maintainer to run `journal.yml` |
 | B | Topic lacks a subject label, short question or cover; borrows another topic's cover; schematic replaced by a cover; cover has the wrong size | Procedure B |
-| C | A record named by the page is gone or changed status | Procedure C |
+| C | A named record is missing or superseded, or its current status needs review | Procedure C |
 | F | Cover has no matching topic | Check whether the topic was archived before deleting |
 
 After B, C and F, run the self-check:
@@ -37,13 +37,13 @@ python3 docs/site/tools/maintain.py check --browser --shots .cache/journal-shots
 
 It:
 - builds the web and offline editions
-- checks that every record the page names is in the build, and that each cover is a valid WebP of at most 300 KB
-- opens the home, topics, library, lab, about and each topic page in headless Chrome or Edge, looking for empty pages and `undefined` or `NaN`
+- checks that named records are public and current, validates WebP container and frame headers and enforces the 300 KB limit
+- uses headless Chrome or Edge to decode every cover, confirm that the home, topics, library, lab, about and individual topic pages loaded, and detect `undefined`, `NaN` and `[object Object]` in the main content
 
 It must report 0 errors. Then open the screenshots and confirm there is no overflow at 375, 768 and 1280 px, and that new covers read clearly at card size. Finally run the tests:
 
 ```sh
-python3 -m unittest tests.test_journal tests.test_journal_maintain
+python3 -m unittest discover -s tests -p "test_journal*.py"
 ```
 
 ## Procedure B: a new topic
@@ -66,7 +66,7 @@ python3 -m unittest tests.test_journal tests.test_journal_maintain
 
 The ice hero, the interactive lab and the review comparison name fixed record IDs (`trialID`, `checkID`, `iceID`, `reviewID`).
 
-- When a record is hidden or replaced, status reports `missing-id` and check fails. Point to a record that is still visible and review the copy that cites it.
+- When a record is no longer public, status reports `missing-id`. For a visible record with a newer version, it reports `superseded-id`, gives the latest ID and flags whether that version is unavailable. Both cases fail check. Point to a current public record and review the copy that cites it.
 - When a status changes (for example from unverified to verified and consistent), status shows the new status. Check that the home, lab and about pages are still accurate.
 - A person approves all copy.
 

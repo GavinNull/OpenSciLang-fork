@@ -20,13 +20,13 @@ Journal 的记录、状态和统计由 [journal.py](tools/journal.py) 从仓库�
 python3 docs/site/tools/maintain.py status --live
 ```
 
-它列出四组待办，每条都附有处理方法。加 `--json` 可得到机器可读的结果，加 `--lang en` 可输出英文。
+它按以下四组列出待办和处理方法。加 `--json` 可得到机器可读的结果。需要英文时，把 `--lang en` 放在 `status` 或 `check` 前面。
 
 | 组 | 内容 | 处理 |
 |---|---|---|
 | A | 线上版本之后，有提交改了 Journal 的输入 | 请维护者运行 `journal.yml` |
 | B | 课题缺学科标签、短问题或封面，封面借用别的课题，示意图已被封面取代，封面尺寸不合格 | 流程 B |
-| C | 页面引用的记录已失效，或状态发生变化 | 流程 C |
+| C | 页面引用的记录已失效、已有更新版本，或需要核对当前状态 | 流程 C |
 | F | 封面没有对应的课题 | 确认课题是否已归档，再决定删除 |
 
 按 B、C、F 的顺序处理完后，运行自检：
@@ -37,13 +37,13 @@ python3 docs/site/tools/maintain.py check --browser --shots .cache/journal-shots
 
 它会：
 - 生成在线版和离线版
-- 检查页面引用的记录是否都在构建结果里，封面是否是有效的 WebP 且不超过 300 KB
-- 用无头 Chrome 或 Edge 打开首页、课题页、记录页、实验页、关于页和每个课题页，查找空白页面以及 `undefined`、`NaN`
+- 检查页面引用的记录是否仍然公开且为当前版本，检查 WebP 文件结构和 300 KB 大小上限
+- 用无头 Chrome 或 Edge 逐张解码封面，确认首页、课题列表、记录列表、实验页、关于页和各课题页的正文已加载，并检查 `undefined`、`NaN` 和 `[object Object]`
 
 必须是 0 个错误。然后打开截图，在 375、768、1280 像素三种宽度下确认没有溢出，新封面在卡片尺寸下能看懂。最后运行测试：
 
 ```sh
-python3 -m unittest tests.test_journal tests.test_journal_maintain
+python3 -m unittest discover -s tests -p "test_journal*.py"
 ```
 
 ## 流程 B：新课题上线
@@ -66,7 +66,7 @@ python3 -m unittest tests.test_journal tests.test_journal_maintain
 
 首屏的冰、互动实验和复核对照引用了固定的记录编号（`trialID`、`checkID`、`iceID`、`reviewID`）。
 
-- 记录被隐藏或替换时，status 报 `missing-id`，check 会报错。换成仍然公开的记录，并核对引用它的文案。
+- 记录不再公开时，status 报 `missing-id`。旧记录仍然可见但已有更新版本时，status 报 `superseded-id` 并列出最新编号。如果新版也不公开，会另作提示。两种情况都会让 check 报错。换成当前公开的记录，并核对引用它的文案。
 - 状态变化时（例如从“未经他人验证”变为“已验证，结果一致”），status 会显示新状态。检查首页、实验页和关于页的说法是否仍然准确。
 - 文案一律由人确认。
 

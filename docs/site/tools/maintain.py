@@ -7,6 +7,7 @@ See docs/site/MAINTAIN.md for the procedures that follow from each task.
 """
 
 import argparse
+import html
 import http.server
 import json
 import os
@@ -16,7 +17,9 @@ import subprocess
 import sys
 import tempfile
 import threading
+import urllib.parse
 import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -26,8 +29,9 @@ PHOTO = SITE / "art/photo"
 LIVE = "https://ai-native-research.github.io/OpenSciLang/research.json"
 MAX_KB = 300
 MIN_WIDTH = 1200
-# Paths read by journal.py. A change to any of them makes the published edition stale.
-INPUTS = ["problems", "docs/site/journal", "docs/site/art/photo", "docs/start.zh.md", "tools/lib.py", "LICENSE", "NOTICE"]
+# Include the builder and the configuration used by lib.world() for visibility and verification.
+INPUTS = ["problems", "docs/site/journal", "docs/site/art/photo", "docs/start.zh.md", "docs/site/tools/journal.py",
+          "tools/lib.py", "community.json", "moderation.json", "LICENSE", "NOTICE"]
 WIDTHS = (375, 768, 1280)
 BAD = ("undefined", "NaN", "[object Object]")
 
@@ -58,19 +62,39 @@ def page_facts(js):
 
 
 def webp_size(path):
-    """Width and height of a WebP file, read from its header without Pillow."""
-    b = path.read_bytes()[:30]
-    if b[:4] != b"RIFF" or b[8:12] != b"WEBP":
+    """Check the RIFF container and frame headers. The browser checks actual decoding."""
+    b = path.read_bytes()
+    if b[:4] != b"RIFF" or b[8:12] != b"WEBP" or int.from_bytes(b[4:8], "little") + 8 != len(b):
         return None
-    kind = b[12:16]
-    if kind == b"VP8 ":
-        return int.from_bytes(b[26:28], "little") & 0x3FFF, int.from_bytes(b[28:30], "little") & 0x3FFF
-    if kind == b"VP8L":
-        v = int.from_bytes(b[21:25], "little")
-        return (v & 0x3FFF) + 1, ((v >> 14) & 0x3FFF) + 1
-    if kind == b"VP8X":
-        return int.from_bytes(b[24:27], "little") + 1, int.from_bytes(b[27:30], "little") + 1
-    return None
+    pos, canvas, frame = 12, None, None
+    while pos < len(b):
+        if pos + 8 > len(b):
+            return None
+        kind = b[pos:pos + 4]
+        length = int.from_bytes(b[pos + 4:pos + 8], "little")
+        start = pos + 8
+        pos = start + length + (length % 2)  # RIFF chunks are padded to even lengths.
+        if pos > len(b):
+            return None
+        header = b[start:start + min(length, 10)]
+        if kind == b"VP8X":
+            if start != 20 or length != 10:
+                return None
+            canvas = (int.from_bytes(header[4:7], "little") + 1, int.from_bytes(header[7:10], "little") + 1)
+        elif kind == b"VP8 ":
+            if length <= 10 or header[3:6] != b"\x9d\x01\x2a":
+                return None
+            frame = (int.from_bytes(header[6:8], "little") & 0x3FFF, int.from_bytes(header[8:10], "little") & 0x3FFF)
+        elif kind == b"VP8L":
+            if length <= 5 or header[0] != 0x2F:
+                return None
+            v = int.from_bytes(header[1:5], "little")
+            frame = ((v & 0x3FFF) + 1, ((v >> 14) & 0x3FFF) + 1)
+        elif kind == b"ANMF" and canvas and length > 24:
+            frame = canvas
+    if not frame or 0 in frame or (canvas and canvas != frame):
+        return None
+    return frame
 
 
 def topics_of(items, fields):
@@ -91,6 +115,30 @@ def git(*args):
 
 def task(out, group, kind, target, text, fix):
     out.append(dict(group=group, kind=kind, target=target, text=text, fix=fix))
+
+
+def named_records(ids, by):
+    """Use the same reference checks for status and the built edition."""
+    out, world = [], None
+    for key, rid in sorted(ids.items()):
+        target = f"{key}={rid}"
+        if rid not in by:
+            task(out, "C", "missing-id", target, tr("页面引用的记录已不公开", "Referenced record is not public"),
+                 tr("换成仍然公开的记录，并检查相关文案", "Point to a visible record and check the copy"))
+        elif by[rid]["status"] == "已有更新版本":
+            # Superseded entries remain visible. Resolve the whole chain, including withdrawn successors.
+            if world is None:
+                world = lib.world(ROOT)
+            latest = world.latest(rid)
+            message = tr(f"已有更新版本 {latest}", f"Superseded by {latest}")
+            if latest not in by:
+                message += tr("（新版不公开）", " (new version not public)")
+            task(out, "C", "superseded-id", target, message,
+                 tr("选择当前公开版本，并检查相关文案", "Choose a current public record and check the copy"))
+        else:
+            task(out, "C", "featured", target, lib.word(by[rid]["status"]),
+                 tr("状态变化时检查首页和实验页的文案", "Check the home and lab copy when the status changes"))
+    return out
 
 
 def status(live=False, items=None, js=None):
@@ -125,7 +173,9 @@ def status(live=False, items=None, js=None):
         if t in covers:
             task(out, "B", "stale-schematic", t, tr("已有封面，diagram() 里的示意图不会再显示", "Has a cover, so its schematic in diagram() is no longer shown"),
                  tr("删掉该分支，并更新关于页“…封面是示意图”的说明", "Remove the branch and update the about-page note on schematic covers"))
-    used = set(topics) | set(f["aliases"].values())
+    # The pool has a detail page even though it is absent from the topic grid.
+    visible = set(topics) | ({"pool"} & by.keys())
+    used = {f["aliases"].get(t, t) for t in visible}
     for name, path in sorted(covers.items()):
         if name not in used:
             task(out, "F", "unused-cover", name, tr("封面没有对应的课题", "Cover has no matching topic"),
@@ -140,17 +190,14 @@ def status(live=False, items=None, js=None):
                 task(out, "B", "cover-spec", name, f"{w}×{h}, {kb:.0f} KB",
                      tr(f"导出为 1200×800、不超过 {MAX_KB} KB 的 WebP", f"Export as a 1200×800 WebP of at most {MAX_KB} KB"))
     # C. Records named in the page code.
-    for key, rid in sorted(f["ids"].items()):
-        if rid not in by:
-            task(out, "C", "missing-id", f"{key}={rid}", tr("页面引用的记录已不存在或被隐藏", "A record named by the page is missing or hidden"),
-                 tr("换成仍然公开的记录，并检查相关文案", "Point it to a visible record and check the related copy"))
-        else:
-            task(out, "C", "featured", f"{key}={rid}", by[rid]["status"], tr("状态变化时检查首页和实验页的文案", "Check the home and lab copy when the status changes"))
+    out.extend(named_records(f["ids"], by))
     # A. Published edition.
     if live:
         try:
             with urllib.request.urlopen(LIVE, timeout=20) as r:
                 sha = json.load(r)["sha"]
+                if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+                    raise ValueError(tr("线上版本号无效", "Invalid published commit ID"))
         except Exception as e:  # noqa: BLE001  (report any network failure as a task)
             task(out, "A", "live-unknown", LIVE, tr("读取线上版本失败：", "Could not read the published edition: ") + str(e), "")
         else:
@@ -189,38 +236,101 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def do_GET(self):
+        # Keep the probe's load event pending until all bitmap decodes settle.
+        # Chrome can otherwise dump the DOM before the last images are decoded.
+        if self.path == "/cover-check-wait":
+            self.server.decoded.wait(timeout=20)
+        elif self.path == "/cover-check-done":
+            self.server.decoded.set()
+        else:
+            return super().do_GET()
+        self.send_response(204)
+        self.end_headers()
 
+
+@contextmanager
 def serve(folder):
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), lambda *a: Quiet(*a, directory=str(folder)))
+    httpd.decoded = threading.Event()
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    return httpd
+    try:
+        yield f"http://127.0.0.1:{httpd.server_address[1]}"
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def page_errors(route, dom):
+    """Check the rendered route, excluding the navigation, footer and dialogs."""
+    match = re.search(r"<main\b[^>]*>(.*?)</main>", dom, re.S)
+    body = match[1] if match else ""
+    markers = {"home": "<canvas", "topics": 'href="#topic/pool"', "library": 'id="items"',
+               "lab": 'id="experiment"', "about": "<h2>", "topic": 'id="topicBody"'}
+    # Loading placeholders and unavailable() have text, but no route-specific content.
+    if not re.search(r"<h1\b[^>]*>.+?</h1>", body, re.S) or markers[route.split("/")[0]] not in body:
+        return [f"#{route}: " + tr("正文为空或页面未加载成功", "empty or failed to load")]
+    text = html.unescape(re.sub(r"<script.*?</script>|<[^>]+>", " ", body, flags=re.S))
+    return [f"#{route}: " + tr("出现 ", "contains ") + word for word in BAD
+            if re.search(r"(?<![\w-])" + re.escape(word) + r"(?![\w-])", text)]
+
+
+def cover_errors(site, base, flags):
+    """Ask the browser to decode every cover, including those below the fold."""
+    covers = sorted((site / "art").glob("*.webp"))
+    if not covers:
+        return []
+    # The probe exists only in the temporary build, separate from both shipped editions.
+    probe = site / "check-covers.html"
+    images = "".join(f'<img data-src="art/{urllib.parse.quote(p.name)}">' for p in covers)
+    probe.write_text('<!doctype html><meta charset="utf-8"><body>' + images + """
+        <iframe hidden src="/cover-check-wait"></iframe>
+        <script>
+        Promise.allSettled(Array.from(document.images, async (img, i) => {
+          const response = await fetch(img.dataset.src);
+          if (!response.ok) return;
+          const bitmap = await createImageBitmap(await response.blob());
+          if (bitmap.width && bitmap.height) img.dataset.decoded = i;
+          bitmap.close();
+        })).then(() => fetch('/cover-check-done'));
+        </script>""", encoding="utf-8")
+    result = subprocess.run(flags + ["--dump-dom", f"{base}/{probe.name}"], capture_output=True,
+                            text=True, encoding="utf-8", timeout=90)
+    if result.returncode:
+        return [tr("浏览器检查封面失败", "Browser cover check failed")]
+    decoded = set(re.findall(r'data-decoded="(\d+)"', result.stdout))
+    return [f"art/{p.name}: " + tr("浏览器无法解码", "browser could not decode image")
+            for i, p in enumerate(covers) if str(i) not in decoded]
 
 
 def browser_check(site, topics, shots):
     exe = chrome()
     if not exe:
         return [tr("没有找到 Chrome 或 Edge，跳过浏览器检查", "Chrome or Edge not found; browser check skipped")], []
-    httpd = serve(site)
-    base = f"http://127.0.0.1:{httpd.server_address[1]}/index.html"
     errors, notes = [], []
-    with tempfile.TemporaryDirectory() as profile:
-        flags = [exe, "--headless=new", "--disable-gpu", "--no-first-run", f"--user-data-dir={profile}", "--virtual-time-budget=8000"]
+    with serve(site) as origin, tempfile.TemporaryDirectory() as profile:
+        base = f"{origin}/index.html"
+        flags = [exe, "--headless=new", "--disable-gpu", "--no-first-run", f"--user-data-dir={profile}"]
+        errors.extend(cover_errors(site, origin, flags))
+        flags.append("--virtual-time-budget=8000")
         for route in ["home", "topics", "library", "lab", "about"] + [f"topic/{t}" for t in topics]:
-            dom = subprocess.run(flags + ["--dump-dom", f"{base}#{route}"], capture_output=True, text=True, encoding="utf-8", timeout=90).stdout
-            main = re.sub(r"<script.*?</script>|<[^>]+>", " ", dom.split("<main", 1)[-1], flags=re.S)
-            if len(main.split()) < 5:
-                errors.append(f"#{route}: " + tr("页面主体为空", "the main area is empty"))
-            for word in BAD:
-                if re.search(r"(?<![\w-])" + re.escape(word) + r"(?![\w-])", main):
-                    errors.append(f"#{route}: " + tr("出现 ", "contains ") + word)
+            result = subprocess.run(flags + ["--dump-dom", f"{base}#{route}"], capture_output=True,
+                                    text=True, encoding="utf-8", timeout=90)
+            if result.returncode:
+                errors.append(f"#{route}: " + tr("浏览器运行失败", "browser exited with an error"))
+            else:
+                errors.extend(page_errors(route, result.stdout))
         if shots:
             shots.mkdir(parents=True, exist_ok=True)
             for w in WIDTHS:
                 for route in ("home", "topics"):
                     path = (shots / f"{route}-{w}.png").resolve()
-                    subprocess.run(flags + [f"--window-size={w},2400", f"--screenshot={path}", f"{base}#{route}"], capture_output=True, timeout=90)
-                    notes.append(str(path))
-    httpd.shutdown()
+                    result = subprocess.run(flags + [f"--window-size={w},2400", f"--screenshot={path}", f"{base}#{route}"],
+                                            capture_output=True, timeout=90)
+                    if result.returncode or not path.is_file() or not path.stat().st_size:
+                        errors.append(f"{path}: " + tr("截图失败", "screenshot failed"))
+                    else:
+                        notes.append(str(path))
     return errors, notes
 
 
@@ -241,10 +351,10 @@ def check(browser=False, shots=None):
         js = (site / "journal.js").read_text(encoding="utf-8")
         f = page_facts(js)
         topics = topics_of(data["records"], f["fields"])
-        ids = {r["id"] for r in data["records"]}
-        for key, rid in f["ids"].items():
-            if rid not in ids:
-                errors.append(f"{key}={rid}: " + tr("页面引用的记录不在构建结果里", "a record named by the page is not in the build"))
+        by = {r["id"]: r for r in data["records"]}
+        for item in named_records(f["ids"], by):
+            if item["kind"] != "featured":
+                errors.append(f"{item['target']}: {item['text']}")
         for t in topics:
             if (f["aliases"].get(t, t) not in data["covers"]) and t not in f["schematic"]:
                 notes.append(f"{t}: " + tr("没有封面，显示通用示意图", "no cover; the generic schematic is shown"))
