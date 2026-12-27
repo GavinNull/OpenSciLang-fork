@@ -19,6 +19,17 @@ python3 -m http.server 8765 --bind 127.0.0.1 --directory .cache/journal/site
 
 浏览器打开 `http://127.0.0.1:8765/`，或双击离线版 `.cache/journal/OpenSciLang-Journal.html`。两版都从当前检出的记录和翻译构建，排除已隐藏和已归档的记录。网页版按需加载正文。附件和投稿表单仍在 GitHub 上，收藏与关注保存在本机浏览器中。
 
+## 维护
+
+[维护流程](MAINTAIN.zh.md)说明课题标签、短问题、封面和页面引用的记录怎样更新，以及哪些步骤需要人确认。下面的命令列出待办，并在提交前做构建和浏览器检查，都只读取仓库：
+
+```sh
+python3 docs/site/tools/maintain.py status --live
+python3 docs/site/tools/maintain.py check --browser
+```
+
+课题封面用仓库内的 [topic-image skill](skill/topic-image/SKILL.zh.md) 制作。
+
 ## 请管理员处理
 
 1. 请先审核 PR 和[工作流](../../.github/workflows/journal.yml)生成的 **OpenSciLang-Journal** 预览包。下载并解压 ZIP 后，打开其中的 HTML。PR 阶段只生成预览。
@@ -67,7 +78,7 @@ python3 -m http.server 8765 --directory docs/site
 - 甲骨的主图使用 OBIMD（Li、Luo、Liang 等，CC BY 4.0）中字 `7b9lf` 的九块拓片，取自 `problems/oracle-bones/sightings`。
 - 示意部分在各图注中写明：湍流的条纹、地幔隆起的形状、宽双星的尺度和自旋液体图中的雾。
 - 三张计算工具卡片是科学计算文档示例的手写式推演，数字已复算。
-- 场景脚本在 `render/`，需要 Blender 的 `bpy` 模块和 topic-image skill 的 `scene.py` 工具函数，后者未包含在内。多个 AI 那张图的场景还需要一张未包含的稿纸贴图。
+- 场景脚本在 `render/`，需要 Blender 的 `bpy` 模块。工具函数和多个 AI 那张图的稿纸贴图在 [skill/topic-image](skill/topic-image/) 中。
 
 ## 局限
 

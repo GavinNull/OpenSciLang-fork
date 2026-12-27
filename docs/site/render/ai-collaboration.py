@@ -3,7 +3,7 @@ import os,sys;HERE=os.path.dirname(os.path.abspath(__file__));sys.path.insert(0,
 from scene import *
 reset('#2a2420',.35)
 wd=noise(mat('wood','#4a2c1a',rough=.42,coat=.25),2.2,'#23130a','#5e3a21',bump=.18,detail=9,stretch=(.35,5,1),dist=.8);box((0,0,-.2),(44,34,.4),wd)
-pm=mat('paper','#fff',rough=.85);n=pm.node_tree.nodes;t=n.new('ShaderNodeTexImage');t.image=bpy.data.images.load(os.path.join(HERE,'draft.jpg'));pm.node_tree.links.new(t.outputs[0],n['Principled BSDF'].inputs['Base Color'])
+pm=mat('paper','#fff',rough=.85);n=pm.node_tree.nodes;t=n.new('ShaderNodeTexImage');t.image=bpy.data.images.load(os.path.join(HERE,'..','skill','topic-image','examples','draft.webp'));pm.node_tree.links.new(t.outputs[0],n['Principled BSDF'].inputs['Base Color'])
 import numpy as np
 from mathutils import noise as N
 V=[];F=[];U=[];k=80;pw,ph=15,10.5

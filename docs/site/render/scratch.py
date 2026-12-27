@@ -2,7 +2,12 @@
 import matplotlib;matplotlib.use('Agg')
 import matplotlib.pyplot as plt,io,os,math,random
 from PIL import Image,ImageDraw
-plt.rcParams.update({'mathtext.fontset':'custom','mathtext.rm':'Ink Free','mathtext.it':'Ink Free','mathtext.bf':'Ink Free','mathtext.fallback':'cm','font.family':'Ink Free'})
+# Ink Free ships with Windows only. Elsewhere set OSL_HAND_FONT to any installed handwriting font (e.g. an OFL font such as Caveat); otherwise matplotlib's default is used.
+from matplotlib import font_manager as _fm
+_names={f.name for f in _fm.fontManager.ttflist}
+HAND=next((n for n in (os.environ.get('OSL_HAND_FONT'),'Ink Free','Caveat','Comic Neue') if n and n in _names),None)
+if HAND:plt.rcParams.update({'mathtext.fontset':'custom','mathtext.rm':HAND,'mathtext.it':HAND,'mathtext.bf':HAND,'mathtext.fallback':'cm','font.family':HAND})
+else:print('No handwriting font found; using the matplotlib default.',flush=True)
 W,H=1536,960;INK='#1f2a44';PEN='#c2412d';GREY='#6a7184'
 def render(s,size,col):
     f=plt.figure(figsize=(.1,.1),dpi=100);f.text(0,0,s,fontsize=size,color=col);b=io.BytesIO()

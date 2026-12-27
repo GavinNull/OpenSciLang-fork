@@ -19,6 +19,17 @@ python3 -m http.server 8765 --bind 127.0.0.1 --directory .cache/journal/site
 
 Open `http://127.0.0.1:8765/` or double-click `.cache/journal/OpenSciLang-Journal.html` for the offline edition. Both use the checked-out records and translations, excluding hidden and archived records. The web edition loads record bodies on demand. GitHub hosts the attachments and submission forms. Bookmarks and follows stay in the browser.
 
+## Maintenance
+
+The [maintenance procedure](MAINTAIN.md) explains how to update subject labels, short questions, covers and the records the page names, and which steps need a person's approval. These commands list the tasks and run a build and browser check before review. Both only read the repository:
+
+```sh
+python3 docs/site/tools/maintain.py status --live
+python3 docs/site/tools/maintain.py check --browser
+```
+
+Topic covers are made with the [topic-image skill](skill/topic-image/SKILL.md) in this repository.
+
 ## Administrator handoff
 
 1. Review the pull request and the **OpenSciLang-Journal** artifact from the [workflow](../../.github/workflows/journal.yml). Extract the ZIP and open the HTML. The pull request can build a preview only.
@@ -67,7 +78,7 @@ Dashed boxes mark sections that the repository does not have content for yet.
 - The oracle bone image uses the nine rubbings of glyph `7b9lf` from OBIMD by Li, Luo, Liang et al. (CC BY 4.0), via `problems/oracle-bones/sightings`.
 - Schematic parts are named in each caption: the turbulence streaks, the shape of the deep-mantle piles, the scale of the wide binaries and the fog in the spin-liquid image.
 - The three tool cards are handwritten-style derivations of the examples in the science tool guides. The numbers were recomputed.
-- The scene scripts are in `render/`. They need Blender's `bpy` module and the `scene.py` helpers of the topic-image skill, which are not included. The scene for the AI collaboration image also needs a page texture that is not included.
+- The scene scripts are in `render/`. They need Blender's `bpy` module. The helpers and the page texture for the AI collaboration image are in [skill/topic-image](skill/topic-image/).
 
 ## Limitations
 
