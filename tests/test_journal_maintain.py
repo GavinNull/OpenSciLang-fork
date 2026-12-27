@@ -110,6 +110,21 @@ class Maintain(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIn("b.webp", errors[0])
 
+    def test_narrow_screenshot_uses_a_frame_and_rejects_wrong_width(self):
+        path = self.photo / "home-375.png"
+        path.write_bytes(b"previous screenshot")
+
+        def capture(args, **kwargs):
+            frame = self.photo / args[-1].split("/")[-1]
+            self.assertIn('width="375" height="2400" src="index.html#home"', frame.read_text(encoding="utf-8"))
+            shot = Path(next(a.split("=", 1)[1] for a in args if a.startswith("--screenshot=")))
+            shot.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(8) + (500).to_bytes(4, "big") + (2400).to_bytes(4, "big"))
+            return subprocess.CompletedProcess(args, 0)
+
+        with patch.object(maintain.subprocess, "run", side_effect=capture):
+            self.assertFalse(maintain.screenshot(self.photo, "http://localhost", [], "home", 375, path))
+        self.assertEqual(path.read_bytes(), b"previous screenshot")
+
     def test_tasks(self):
         items = [rec("oracle-bones", "oracle-bones"), rec("ice", "ice"), rec("ice-1", "ice", "已验证，结果一致"),
                  rec("new-topic", "new-topic"), rec("bronze-age-tin", "bronze-age-tin"),

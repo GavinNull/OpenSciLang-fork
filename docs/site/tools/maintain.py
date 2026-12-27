@@ -225,10 +225,15 @@ def chrome():
     for name in ("chrome", "google-chrome", "chromium", "chromium-browser", "msedge"):
         if shutil.which(name):
             return shutil.which(name)
-    for p in (r"C:\Program Files\Google\Chrome\Application\chrome.exe", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-              "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"):
-        if os.path.exists(p):
-            return p
+    for key in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        if os.environ.get(key):
+            for app in ("Google/Chrome/Application/chrome.exe", "Microsoft/Edge/Application/msedge.exe"):
+                path = Path(os.environ[key]) / app
+                if path.is_file():
+                    return str(path)
+    mac = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    if os.path.isfile(mac):
+        return mac
     return None
 
 
@@ -303,6 +308,27 @@ def cover_errors(site, base, flags):
             for i, p in enumerate(covers) if str(i) not in decoded]
 
 
+def screenshot(site, origin, flags, route, width, path):
+    # Desktop Chrome can lay out a 375 px screenshot at 500 px and crop the right
+    # edge. A fixed-width frame gives the page the intended CSS viewport.
+    frame = site / f"preview-{route}-{width}.html"
+    frame.write_text('<!doctype html><style>body{margin:0}iframe{display:block;border:0}</style>'
+                     f'<iframe width="{width}" height="2400" src="index.html#{route}"></iframe>', encoding="utf-8")
+    with tempfile.TemporaryDirectory() as folder:
+        shot = Path(folder) / "shot.png"
+        result = subprocess.run(flags + ["--hide-scrollbars", "--force-device-scale-factor=1",
+                                         f"--window-size={width},2400", f"--screenshot={shot}", f"{origin}/{frame.name}"],
+                                capture_output=True, timeout=90)
+        if result.returncode or not shot.is_file():
+            return False
+        with shot.open("rb") as f:
+            header = f.read(24)
+        if not header.startswith(b"\x89PNG\r\n\x1a\n") or int.from_bytes(header[16:20], "big") != width:
+            return False
+        shutil.copyfile(shot, path)
+        return True
+
+
 def browser_check(site, topics, shots):
     exe = chrome()
     if not exe:
@@ -325,12 +351,10 @@ def browser_check(site, topics, shots):
             for w in WIDTHS:
                 for route in ("home", "topics"):
                     path = (shots / f"{route}-{w}.png").resolve()
-                    result = subprocess.run(flags + [f"--window-size={w},2400", f"--screenshot={path}", f"{base}#{route}"],
-                                            capture_output=True, timeout=90)
-                    if result.returncode or not path.is_file() or not path.stat().st_size:
-                        errors.append(f"{path}: " + tr("截图失败", "screenshot failed"))
-                    else:
+                    if screenshot(site, origin, flags, route, w, path):
                         notes.append(str(path))
+                    else:
+                        errors.append(f"{path}: " + tr("截图失败或宽度错误", "screenshot failed or has the wrong width"))
     return errors, notes
 
 
