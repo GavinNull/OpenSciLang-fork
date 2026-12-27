@@ -1,6 +1,6 @@
 """Maintenance checks for the OpenSciLang Journal. Read only: it never edits, commits or publishes.
 
-  maintain.py status [--live] [--json]   list maintenance tasks for the Journal
+  maintain.py status [--live [--ref REF]] [--json]   list maintenance tasks for the Journal
   maintain.py check [--browser] [--shots DIR]   build both editions and check them before review
 
 See docs/site/MAINTAIN.md for the procedures that follow from each task.
@@ -29,6 +29,9 @@ PHOTO = SITE / "art/photo"
 LIVE = "https://ai-native-research.github.io/OpenSciLang/research.json"
 MAX_KB = 300
 MIN_WIDTH = 1200
+# Mean and spread of luminance (0-1) in the 16:9 card crop. Below these a cover reads as a dark or flat block at card size.
+MIN_LIGHT = 0.06
+MIN_SPREAD = 0.05
 # Include the builder and the configuration used by lib.world() for visibility and verification.
 INPUTS = ["problems", "docs/site/journal", "docs/site/art/photo", "docs/start.zh.md", "docs/site/tools/journal.py",
           "tools/lib.py", "community.json", "moderation.json", "LICENSE", "NOTICE"]
@@ -43,10 +46,10 @@ from lib import tr  # noqa: E402
 
 def table(js, name):
     """Read a flat object literal such as `const fields = {...};` from journal.js."""
-    m = re.search(r"const %s = \{(.*?)\n  \};" % name, js, re.S)
+    m = re.search(r"const %s = \{(.*?)\n\s*\};" % name, js, re.S)
     if not m:
         return None
-    return dict(re.findall(r"^\s*'?([\w-]+)'?:\s*'([^']*)',?$", m[1], re.M))
+    return {k: v for k, q, v in re.findall(r"""^\s*['"]?([\w-]+)['"]?:\s*(['"])(.*?)\2,?$""", m[1], re.M)}
 
 
 def page_facts(js):
@@ -97,6 +100,23 @@ def webp_size(path):
     return frame
 
 
+def light(path):
+    """Mean and spread of luminance in the 16:9 card crop, or None without Pillow."""
+    try:
+        from PIL import Image, ImageStat
+    except ImportError:
+        return None
+    try:
+        im = Image.open(path).convert("L")
+    except Exception:  # noqa: BLE001  (an unreadable file is reported by webp_size)
+        return None
+    w, h = im.size
+    ch = min(h, round(w / 1.78))
+    top = (h - ch) // 2
+    s = ImageStat.Stat(im.crop((0, top, w, top + ch)))
+    return s.mean[0] / 255, s.stddev[0] / 255
+
+
 def topics_of(items, fields):
     """Same rule as journal.js: listed or used topics whose root record is visible, except the pool."""
     ids = {r["id"] for r in items}
@@ -110,7 +130,7 @@ def records(root):
 
 
 def git(*args):
-    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip()
 
 
 def task(out, group, kind, target, text, fix):
@@ -141,7 +161,7 @@ def named_records(ids, by):
     return out
 
 
-def status(live=False, items=None, js=None):
+def status(live=False, items=None, js=None, ref="HEAD"):
     js = JS.read_text(encoding="utf-8") if js is None else js
     items = records(ROOT) if items is None else items
     f = page_facts(js)
@@ -189,6 +209,11 @@ def status(live=False, items=None, js=None):
             if kb > MAX_KB or w < MIN_WIDTH or abs(w / h - 1.5) > 0.02:
                 task(out, "B", "cover-spec", name, f"{w}×{h}, {kb:.0f} KB",
                      tr(f"导出为 1200×800、不超过 {MAX_KB} KB 的 WebP", f"Export as a 1200×800 WebP of at most {MAX_KB} KB"))
+            lum = light(path)
+            if lum and (lum[0] < MIN_LIGHT or lum[1] < MIN_SPREAD):
+                task(out, "B", "dark-cover", name,
+                     tr(f"卡片裁切后平均亮度 {lum[0]:.2f}、反差 {lum[1]:.2f}，缩小后看不清", f"Card crop has mean light {lum[0]:.2f} and spread {lum[1]:.2f}; it is unreadable at card size"),
+                     tr("提高曝光或补主光后重新导出，见封面规范", "Raise the exposure or the key light and export again; see the cover spec"))
     # C. Records named in the page code.
     out.extend(named_records(f["ids"], by))
     # A. Published edition.
@@ -201,7 +226,7 @@ def status(live=False, items=None, js=None):
         except Exception as e:  # noqa: BLE001  (report any network failure as a task)
             task(out, "A", "live-unknown", LIVE, tr("读取线上版本失败：", "Could not read the published edition: ") + str(e), "")
         else:
-            behind = git("rev-list", "--count", f"{sha}..HEAD", "--", *INPUTS) if git("cat-file", "-t", sha) else ""
+            behind = git("rev-list", "--count", f"{sha}..{ref}", "--", *INPUTS) if git("cat-file", "-t", sha) else ""
             if behind == "":
                 task(out, "A", "live-unknown", sha[:10], tr("本地没有线上版本对应的提交，先 git fetch", "The published commit is not in this clone; run git fetch"), "")
             elif behind != "0":
@@ -299,8 +324,11 @@ def cover_errors(site, base, flags):
           bitmap.close();
         })).then(() => fetch('/cover-check-done'));
         </script>""", encoding="utf-8")
-    result = subprocess.run(flags + ["--dump-dom", f"{base}/{probe.name}"], capture_output=True,
-                            text=True, encoding="utf-8", timeout=90)
+    try:
+        result = subprocess.run(flags + ["--dump-dom", f"{base}/{probe.name}"], capture_output=True,
+                                text=True, encoding="utf-8", timeout=90)
+    except subprocess.TimeoutExpired:
+        return [tr("浏览器检查封面超时", "Browser cover check timed out")]
     if result.returncode:
         return [tr("浏览器检查封面失败", "Browser cover check failed")]
     decoded = set(re.findall(r'data-decoded="(\d+)"', result.stdout))
@@ -316,9 +344,12 @@ def screenshot(site, origin, flags, route, width, path):
                      f'<iframe width="{width}" height="2400" src="index.html#{route}"></iframe>', encoding="utf-8")
     with tempfile.TemporaryDirectory() as folder:
         shot = Path(folder) / "shot.png"
-        result = subprocess.run(flags + ["--hide-scrollbars", "--force-device-scale-factor=1",
-                                         f"--window-size={width},2400", f"--screenshot={shot}", f"{origin}/{frame.name}"],
-                                capture_output=True, timeout=90)
+        try:
+            result = subprocess.run(flags + ["--hide-scrollbars", "--force-device-scale-factor=1",
+                                             f"--window-size={width},2400", f"--screenshot={shot}", f"{origin}/{frame.name}"],
+                                    capture_output=True, timeout=90)
+        except subprocess.TimeoutExpired:
+            return False
         if result.returncode or not shot.is_file():
             return False
         with shot.open("rb") as f:
@@ -340,8 +371,12 @@ def browser_check(site, topics, shots):
         errors.extend(cover_errors(site, origin, flags))
         flags.append("--virtual-time-budget=8000")
         for route in ["home", "topics", "library", "lab", "about"] + [f"topic/{t}" for t in topics]:
-            result = subprocess.run(flags + ["--dump-dom", f"{base}#{route}"], capture_output=True,
-                                    text=True, encoding="utf-8", timeout=90)
+            try:
+                result = subprocess.run(flags + ["--dump-dom", f"{base}#{route}"], capture_output=True,
+                                        text=True, encoding="utf-8", timeout=90)
+            except subprocess.TimeoutExpired:
+                errors.append(f"#{route}: " + tr("浏览器 90 秒内没有返回", "the browser did not return within 90 s"))
+                continue
             if result.returncode:
                 errors.append(f"#{route}: " + tr("浏览器运行失败", "browser exited with an error"))
             else:
@@ -361,7 +396,7 @@ def browser_check(site, topics, shots):
 def check(browser=False, shots=None):
     errors, notes = [], []
     if shutil.which("node"):
-        r = subprocess.run(["node", "--check", str(JS)], capture_output=True, text=True)
+        r = subprocess.run(["node", "--check", str(JS)], capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode:
             errors.append("journal.js: " + r.stderr.strip())
     with tempfile.TemporaryDirectory() as folder:
@@ -405,13 +440,17 @@ def main():
     s = sub.add_parser("status")
     s.add_argument("--live", action="store_true", help="compare with the published edition (network)")
     s.add_argument("--json", action="store_true")
+    s.add_argument("--ref", default="HEAD", help="commit compared with the published edition (default HEAD; use your main branch from a feature branch)")
     c = sub.add_parser("check")
     c.add_argument("--browser", action="store_true", help="open the built pages in headless Chrome or Edge")
     c.add_argument("--shots", type=Path, help="save screenshots at 375, 768 and 1280 px here")
     a = p.parse_args()
+    for stream in (sys.stdout, sys.stderr):
+        # UTF-8 into pipes and files; on a console without UTF-8, replace what it cannot show instead of stopping
+        stream.reconfigure(**({"errors": "replace"} if stream.isatty() else {"encoding": "utf-8"}))
     lib.use(a.lang)
     if a.cmd == "status":
-        out = status(a.live)
+        out = status(a.live, ref=a.ref)
         print(json.dumps(out, ensure_ascii=False, indent=1)) if a.json else print_status(out)
         return 0
     errors, notes = check(a.browser or bool(a.shots), a.shots)

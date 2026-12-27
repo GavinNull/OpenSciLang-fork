@@ -3,7 +3,7 @@
 import os,sys;HERE=os.path.dirname(os.path.abspath(__file__));sys.path.insert(0,HERE);import _h
 from scene import *
 import json
-D=json.load(open(os.path.join(HERE,'ice.json')));reset('#07101f',.5)
+D=json.load(open(os.path.join(HERE,'ice.json'),encoding='utf-8'));reset('#07101f',.5)
 fr=mat('fr','#dfe8f0',rough=.38,trans=.6,ior=1.35);cl=mat('cl','#7cc4ff',rough=.04,trans=.75,ior=1.33,emit=.12,emitcol='#2b8cff');rd=mat('rd','#c9d6e2',rough=.35,trans=.4,ior=1.3,alpha=.55);rc=mat('rc','#8fd0ff',rough=.05,trans=.6,ior=1.33,emit=.22,emitcol='#2b8cff')
 import numpy as np
 from mathutils import Matrix
