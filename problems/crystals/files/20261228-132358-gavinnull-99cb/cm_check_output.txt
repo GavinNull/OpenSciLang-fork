@@ -1,0 +1,22 @@
+1. complete monotonicity
+   f(2) = -15/64 (< 0, but a CM function is >= 0)
+   f'(t) = 6*(t - 1)*(t**2 + t + 1)/t**7 ; f'(2) = 21/64 (> 0 for t > 1, CM needs f' <= 0)
+2. Bernstein split
+   int mu e^{-st} ds - f = 0
+   mu(s0) = 0 ; s0 = 2*15**(1/3) = 4.93242414866
+   B(0) = int_0^s0 (s^2 - s^5/120) ds = 20
+3. minorants and well widths
+   V(r) * r^12 = 1 - 2*r**6 ; zero at r = 0.890898718140
+   m= 6: V_m''(1)=  72, V_m>=V on 35 rational points: True, well(eps=0.1)=[0.95523778, 1.0654051] width 0.110167
+   m= 8: V_m''(1)= 128, V_m>=V on 35 rational points: True, well(eps=0.1)=[0.96623690, 1.0486633] width 0.0824264
+   m=12: V_m''(1)= 288, V_m>=V on 35 rational points: True, well(eps=0.1)=[0.97736267, 1.0321846] width 0.0548219
+   m=24: V_m''(1)=1152, V_m>=V on 35 rational points: True, well(eps=0.1)=[0.98861654, 1.0159649] width 0.0273483
+   b=3/2,s=12: W - V = x**3 - 5*x**2/2 + 2*x = x*(2*x**2 - 5*x + 4)/2 ; x[(x-5/4)^2+7/16] - (W-V) = 0
+   b=3,s=24: (W-V)(1) = -1 ; (W-V)(2) = 0.031005681
+4. Theil-type hypotheses (as restated in arXiv:1907.06105 sec. 1.4) at unit energy scale
+   V''(r) = 0 at r = [13**(1/6)*7**(5/6)/7] = [1.108683418] -> (i) V''>=1 on (1-a,1+a) needs a < 0.1088
+   (ii) V >= -a on [1+a,4/3] (V increasing for r>1) needs a >= 0.3294442695
+   V(1.1) = -0.81031704 ; V(4/3) = -0.32428068
+5. decay conditions on V'' (not finite range)
+   Flatley-Theil (2.8) |V''| <= a r^-10 for r >= sqrt(7/2): lim r^10 |(cV(lam r))''| = oo -> fails for every a > 0, c > 0, lambda > 0
+   Theil (iv) |V''| <= a r^-7 for r > 4/3 (unit scale): sup r^7|V''| at r = [13**(1/6)] value 72*13**(5/6)/13 = 46.95428926 ; r^7|V''| ->  0 as r -> oo
